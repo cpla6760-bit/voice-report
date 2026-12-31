@@ -1,0 +1,1512 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>보이스리포트 AI - 음성 녹음 요약 및 보고서 생성</title>
+    
+    <!-- PWA & 모바일 네이티브 앱 설정 메타 태그 -->
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="보이스리포트">
+    <meta name="description" content="스마트폰 음성 녹음을 업로드하거나 직접 녹음하여 AI가 요약 보고서를 작성해주는 스마트 비서 앱">
+    <link id="dynamic-manifest" rel="manifest" href="">
+    <link id="apple-touch-icon" rel="apple-touch-icon" href="">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Pretendard & Inter -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Marked.js for Markdown Rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Pretendard', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* 모바일 앱 느낌을 위한 커스텀 스타일 */
+        body {
+            background-color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            overscroll-behavior-y: none;
+        }
+        /* 노치 및 홈 인디케이터 안전 영역(Safe Area) 대응 */
+        .safe-top {
+            padding-top: max(1rem, env(safe-area-inset-top));
+        }
+        .safe-bottom {
+            padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+        }
+        .main-bottom-pad {
+            padding-bottom: calc(4.75rem + env(safe-area-inset-bottom));
+        }
+        .selectable-text {
+            user-select: text;
+        }
+        /* 스크롤바 숨김 처리 (깔끔한 모바일 UI) */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* 녹음 중 파동 애니메이션 */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.8; }
+            100% { transform: scale(2.2); opacity: 0; }
+        }
+        .recording-pulse {
+            animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        /* 마크다운 렌더링 스타일링 */
+        .markdown-body h1 { font-size: 1.25rem; font-weight: 700; color: #1e293b; margin-top: 1.25rem; margin-bottom: 0.5rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.25rem; }
+        .markdown-body h2 { font-size: 1.1rem; font-weight: 700; color: #334155; margin-top: 1rem; margin-bottom: 0.5rem; }
+        .markdown-body h3 { font-size: 1rem; font-weight: 600; color: #475569; margin-top: 0.75rem; margin-bottom: 0.35rem; }
+        .markdown-body p { font-size: 0.925rem; line-height: 1.6; color: #334155; margin-bottom: 0.75rem; }
+        .markdown-body ul { list-style-type: disc; padding-left: 1.25rem; margin-bottom: 0.75rem; font-size: 0.925rem; color: #334155; }
+        .markdown-body ol { list-style-type: decimal; padding-left: 1.25rem; margin-bottom: 0.75rem; font-size: 0.925rem; color: #334155; }
+        .markdown-body li { margin-bottom: 0.35rem; line-height: 1.5; }
+        .markdown-body strong { font-weight: 600; color: #1e293b; }
+        .markdown-body blockquote { border-left: 3px solid #6366f1; padding-left: 0.75rem; color: #64748b; background: #f8fafc; padding-top: 0.25rem; padding-bottom: 0.25rem; border-radius: 0 0.375rem 0.375rem 0; margin-bottom: 0.75rem; }
+        .markdown-body code { background: #f1f5f9; padding: 0.125rem 0.375rem; border-radius: 0.25rem; font-size: 0.85rem; color: #4f46e5; }
+    </style>
+</head>
+<body class="flex justify-center min-h-screen">
+
+    <!-- 모바일 앱 컨테이너 (최대 너비 제한으로 데스크탑에서도 앱 비율 유지) -->
+    <div class="w-full max-w-md bg-white min-h-screen shadow-xl flex flex-col relative overflow-hidden">
+        
+        <!-- 상단 앱 헤더 -->
+        <header class="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-100 px-4 pb-2.5 safe-top flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-blue-500 flex items-center justify-center text-white shadow-sm">
+                    <i class="fa-solid fa-wave-square text-sm"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="font-bold text-slate-900 text-base leading-tight tracking-tight">보이스리포트 AI</h1>
+                        <span id="standalone-badge" class="hidden text-[9px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-200 px-1.5 py-0.5 rounded-md">APP</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <button id="btn-open-settings" class="text-xs font-medium text-slate-500 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-slate-50 transition-colors" title="API 키 및 환경 설정">
+                    <i class="fa-solid fa-gear"></i>
+                </button>
+                <button id="btn-reset-all" class="text-xs font-medium text-slate-400 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-slate-50 transition-colors" title="초기화">
+                    <i class="fa-solid fa-rotate-right"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- 메인 스크롤 영역 (갤럭시 한 화면 최적화 컴팩트 간격) -->
+        <main class="flex-1 overflow-y-auto main-bottom-pad px-4 pt-2.5 space-y-3 no-scrollbar">
+
+            <!-- ==================== [탭 1: 홈 / 요약 생성] ==================== -->
+            <div id="view-create" class="space-y-3">
+                
+                <!-- 1. 음성 입력 섹션 (파일 업로드 vs 실시간 녹음 - 컴팩트 디자인) -->
+                <section class="bg-slate-50 rounded-2xl p-2.5 border border-slate-100">
+                    <div class="flex bg-slate-200/70 p-0.5 rounded-xl mb-2">
+                        <button id="tab-mode-upload" class="flex-1 py-1.5 text-[11px] font-bold rounded-lg bg-white text-indigo-600 shadow-sm transition-all">
+                            <i class="fa-solid fa-folder-open mr-1"></i>녹음 파일 업로드
+                        </button>
+                        <button id="tab-mode-record" class="flex-1 py-1.5 text-[11px] font-bold rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                            <i class="fa-solid fa-microphone mr-1"></i>직접 녹음
+                        </button>
+                    </div>
+
+                    <!-- 모드 A: 파일 업로드 영역 (갤럭시/아이폰 모든 오디오 선택기 호환) -->
+                    <div id="panel-upload" class="block">
+                        <label id="drop-zone" for="audio-file-input" class="flex items-center justify-center gap-3 w-full py-3.5 px-3 border-2 border-dashed border-indigo-200 rounded-xl bg-white hover:bg-indigo-50/40 active:bg-indigo-50 transition-colors cursor-pointer">
+                            <div class="w-9 h-9 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-cloud-arrow-up text-base"></i>
+                            </div>
+                            <div class="text-left">
+                                <p class="text-xs font-bold text-slate-700">터치하여 통화/음성 녹음 선택</p>
+                                <p class="text-[10px] text-slate-400 mt-0.5">m4a, mp3, wav, amr, 3gp 등 지원 (최대 25MB)</p>
+                            </div>
+                            <input id="audio-file-input" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.aac,.webm,.amr,.3gp,.flac,*/*" class="hidden" />
+                        </label>
+                    </div>
+
+                    <!-- 모드 B: 실시간 녹음 영역 -->
+                    <div id="panel-record" class="hidden flex items-center justify-between px-4 py-2.5 bg-white rounded-xl border border-slate-100">
+                        <div>
+                            <div id="record-timer" class="text-xl font-bold text-slate-800 font-mono tracking-wider">00:00</div>
+                            <p id="record-status-text" class="text-[10px] text-slate-400">마이크 버튼을 눌러 녹음 시작</p>
+                        </div>
+                        
+                        <div class="relative flex items-center justify-center">
+                            <div id="record-pulse-ring" class="hidden absolute w-11 h-11 rounded-full bg-red-400 recording-pulse"></div>
+                            <button id="btn-record-toggle" class="relative z-10 w-11 h-11 rounded-full bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white flex items-center justify-center shadow-md shadow-indigo-200 transition-all">
+                                <i id="icon-record-btn" class="fa-solid fa-microphone text-base"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 선택/녹음된 오디오 미리듣기 카드 -->
+                    <div id="audio-preview-card" class="hidden mt-2 bg-white p-2.5 rounded-xl border border-indigo-100 shadow-2xs">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <div class="flex items-center gap-2 overflow-hidden">
+                                <span class="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                    <i class="fa-solid fa-file-audio text-xs"></i>
+                                </span>
+                                <div class="truncate">
+                                    <p id="audio-file-name" class="text-[11px] font-bold text-slate-800 truncate">녹음파일.m4a</p>
+                                    <p id="audio-file-size" class="text-[10px] text-emerald-600 font-medium">준비 완료</p>
+                                </div>
+                            </div>
+                            <button id="btn-remove-audio" class="text-slate-400 hover:text-red-500 p-1 rounded-lg transition-colors" title="파일 삭제">
+                                <i class="fa-solid fa-xmark text-sm"></i>
+                            </button>
+                        </div>
+                        <audio id="audio-player" controls class="w-full h-7 rounded-lg"></audio>
+                    </div>
+                </section>
+
+                <!-- 2. 보고서 양식 선택 (맞춤형 5종 양식 - 한 화면 컴팩트 그리드) -->
+                <section>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                            <i class="fa-solid fa-list-check text-indigo-600"></i>보고서 양식 선택
+                        </label>
+                        <span class="text-[10px] text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded-full">실무 전용 양식</span>
+                    </div>
+                    
+                    <div id="template-grid" class="grid grid-cols-2 gap-1.5">
+                        <!-- 1. 자료보완요청 -->
+                        <button type="button" data-template="자료보완요청" class="template-btn active text-left p-2.5 rounded-xl border-2 border-indigo-600 bg-indigo-50/50 transition-all">
+                            <div class="flex items-center justify-between mb-0.5">
+                                <span class="text-xs font-bold text-slate-800">📂 자료보완요청</span>
+                                <i class="fa-solid fa-circle-check text-indigo-600 text-[11px] check-icon"></i>
+                            </div>
+                            <p class="text-[10px] text-slate-500 leading-tight truncate">소속, 보완내용, 연락처/팩스</p>
+                        </button>
+
+                        <!-- 2. 소개건 요약 -->
+                        <button type="button" data-template="소개건 요약" class="template-btn text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 transition-all">
+                            <div class="flex items-center justify-between mb-0.5">
+                                <span class="text-xs font-bold text-slate-800">🤝 소개건 요약</span>
+                                <i class="fa-solid fa-circle-check text-indigo-600 text-[11px] check-icon hidden"></i>
+                            </div>
+                            <p class="text-[10px] text-slate-500 leading-tight truncate">이름/직종/직력/부위/수술/연락처</p>
+                        </button>
+
+                        <!-- 3. 핵심 3줄 요약 -->
+                        <button type="button" data-template="핵심 3줄 요약" class="template-btn text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 transition-all">
+                            <div class="flex items-center justify-between mb-0.5">
+                                <span class="text-xs font-bold text-slate-800">⚡ 핵심 3줄 요약</span>
+                                <i class="fa-solid fa-circle-check text-indigo-600 text-[11px] check-icon hidden"></i>
+                            </div>
+                            <p class="text-[10px] text-slate-500 leading-tight truncate">3줄 핵심 요약 + 상대 전화번호</p>
+                        </button>
+
+                        <!-- 4. 할일 요약 -->
+                        <button type="button" data-template="할일 요약" class="template-btn text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 transition-all">
+                            <div class="flex items-center justify-between mb-0.5">
+                                <span class="text-xs font-bold text-slate-800">✅ 할일 요약</span>
+                                <i class="fa-solid fa-circle-check text-indigo-600 text-[11px] check-icon hidden"></i>
+                            </div>
+                            <p class="text-[10px] text-slate-500 leading-tight truncate">폰 주인이 처리해야 할 실행과제</p>
+                        </button>
+
+                        <!-- 5. 구체적 화자별 대화 내용 -->
+                        <button type="button" data-template="상세 대화록" class="template-btn col-span-2 text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 transition-all flex items-center justify-between">
+                            <div>
+                                <p class="text-xs font-bold text-slate-800">💬 구체적 상세 대화록</p>
+                                <p class="text-[10px] text-slate-500 mt-0.5">통화 참여자(나 / 상대방)별로 구체적인 발언 내용 상세 정리</p>
+                            </div>
+                            <i class="fa-solid fa-circle-check text-indigo-600 text-[11px] check-icon hidden shrink-0 ml-2"></i>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- 3. 추가 요청사항 입력 (컴팩트 1줄 입력창) -->
+                <section>
+                    <input id="custom-prompt" type="text" placeholder="추가 요청사항 (선택) 예: 재해자 이름 홍길동, 팩스번호 꼭 확인해줘" class="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all" />
+                </section>
+
+                <!-- 4. 생성 실행 버튼 (스크롤 없이 바로 누를 수 있는 위치) -->
+                <div>
+                    <button id="btn-generate" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 active:scale-[0.99] text-white font-bold text-sm shadow-lg shadow-indigo-200 flex items-center justify-center gap-2 transition-all">
+                        <i class="fa-solid fa-sparkles"></i>
+                        <span>AI 요약 보고서 생성하기</span>
+                    </button>
+                </div>
+
+                <!-- 5. 결과 출력 섹션 (생성 완료 시 표시) -->
+                <section id="result-section" class="hidden pt-2 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-indigo-600 rounded-full"></span>
+                            생성된 요약 보고서
+                        </h2>
+                        <span id="result-badge" class="text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full">업무 회의록</span>
+                    </div>
+
+                    <!-- 보고서 카드 -->
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="bg-slate-50 px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                            <div>
+                                <p id="result-title" class="text-sm font-bold text-slate-800">음성 요약 보고서</p>
+                                <p id="result-date" class="text-[11px] text-slate-400 mt-0.5">2026. 12. 30. 오후 4:43</p>
+                            </div>
+                        </div>
+                        
+                        <!-- 마크다운 본문 -->
+                        <div id="result-content" class="p-5 markdown-body selectable-text"></div>
+
+                        <!-- 내보내기 및 공유 액션 바 -->
+                        <div class="bg-slate-50 p-3 border-t border-slate-100 grid grid-cols-2 gap-2.5">
+                            <button id="btn-copy-report" class="py-2.5 px-3 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 active:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors">
+                                <i class="fa-regular fa-copy text-indigo-600"></i>복사하기
+                            </button>
+                            <button id="btn-share-report" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors">
+                                <i class="fa-solid fa-share-nodes"></i>공유하기
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+            </div>
+
+            <!-- ==================== [탭 2: 보관함 (히스토리)] ==================== -->
+            <div id="view-history" class="hidden space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900">최근 보고서 보관함</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">기기에 자동 저장된 최근 요약 내역입니다.</p>
+                    </div>
+                    <button id="btn-clear-history" class="text-xs text-red-500 hover:bg-red-50 px-2.5 py-1.5 rounded-lg font-medium transition-colors">
+                        전체 삭제
+                    </button>
+                </div>
+
+                <!-- 보관함 검색바 -->
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                    <input id="history-search-input" type="text" placeholder="보고서 제목, 내용, 파일명 검색..." class="w-full pl-9 pr-8 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 text-xs text-slate-700 outline-none transition-all">
+                    <button id="btn-clear-search" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs">
+                        <i class="fa-solid fa-circle-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- 히스토리 리스트 컨테이너 -->
+                <div id="history-list" class="space-y-3">
+                    <!-- 동적 렌더링 -->
+                </div>
+            </div>
+
+        </main>
+
+        <!-- 하단 네비게이션 바 -->
+        <nav class="fixed bottom-0 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-slate-100 px-6 pt-2 safe-bottom flex justify-around items-center z-20">
+            <button id="nav-create" class="flex flex-col items-center justify-center py-1 px-4 text-indigo-600 transition-colors">
+                <i class="fa-solid fa-microphone-lines text-lg mb-1"></i>
+                <span class="text-[11px] font-bold">요약 만들기</span>
+            </button>
+            <div class="w-px h-6 bg-slate-100"></div>
+            <button id="nav-history" class="relative flex flex-col items-center justify-center py-1 px-4 text-slate-400 hover:text-slate-600 transition-colors">
+                <i class="fa-solid fa-clock-rotate-left text-lg mb-1"></i>
+                <span class="text-[11px] font-semibold">보관함</span>
+                <span id="history-badge" class="hidden absolute top-0.5 right-3 w-4 h-4 rounded-full bg-indigo-600 text-white text-[9px] font-bold flex items-center justify-center">0</span>
+            </button>
+        </nav>
+
+        <!-- 로딩 오버레이 모달 -->
+        <div id="loading-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-5">
+            <div class="bg-white rounded-3xl p-6 w-full max-w-xs text-center shadow-2xl">
+                <div class="relative w-16 h-16 mx-auto mb-4">
+                    <div class="absolute inset-0 rounded-full border-4 border-indigo-100"></div>
+                    <div class="absolute inset-0 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin"></div>
+                    <div class="absolute inset-0 flex items-center justify-center text-indigo-600">
+                        <i class="fa-solid fa-robot text-xl"></i>
+                    </div>
+                </div>
+                <h3 id="loading-title" class="text-base font-bold text-slate-800 mb-1">음성 데이터 분석 중...</h3>
+                <p id="loading-desc" class="text-xs text-slate-500 leading-relaxed">AI가 녹음 내용을 텍스트로 변환하고<br>핵심 내용을 구조화하고 있습니다.</p>
+            </div>
+        </div>
+
+        <!-- ==================== [API 키 및 권한 설정 모달] ==================== -->
+        <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-5 transition-opacity">
+            <div class="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-md p-6 pb-8 shadow-2xl">
+                <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4 sm:hidden"></div>
+                <div class="flex items-start justify-between mb-4">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                            <i class="fa-solid fa-key text-base"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-bold text-slate-900">AI 연결 및 권한 설정</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">단독 파일 실행 시 API 키가 필요합니다</p>
+                        </div>
+                    </div>
+                    <button id="btn-close-settings" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg">
+                        <i class="fa-solid fa-xmark text-lg"></i>
+                    </button>
+                </div>
+
+                <div class="space-y-3">
+                    <div class="p-3 rounded-xl bg-amber-50 border border-amber-200/80 text-xs text-amber-800 leading-relaxed">
+                        <p class="font-bold mb-1"><i class="fa-solid fa-triangle-exclamation mr-1"></i>'Permission denied' 오류 해결 안내</p>
+                        <ul class="list-disc pl-4 space-y-1 text-[11px]">
+                            <li><strong>마이크 녹음 시</strong>: 상단 주소창 자물쇠/설정에서 <strong>마이크 권한을 '허용'</strong>으로 변경해주세요.</li>
+                            <li><strong>다운로드 파일 실행 시</strong>: 아래에 무료 <strong>Gemini API 키</strong>를 입력해야 AI 요약이 작동합니다.</li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Gemini API Key (선택/단독 실행용)</label>
+                        <input id="input-api-key" type="password" placeholder="AIzaSy... 형태의 API 키 입력" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 outline-none" />
+                        <p class="text-[10px] text-slate-400 mt-1">입력한 키는 현재 스마트폰 브라우저에만 안전하게 저장됩니다.</p>
+                    </div>
+
+                    <div class="flex gap-2 pt-2">
+                        <button id="btn-save-api-key" class="flex-1 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-all">
+                            설정 저장하기
+                        </button>
+                        <button id="btn-clear-api-key" class="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition-all">
+                            삭제
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 토스트 메시지 알림 (alert 대체) -->
+        <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-11/12 max-w-sm pointer-events-none flex flex-col gap-2"></div>
+
+    </div>
+
+    <script>
+        /**
+         * 보이스리포트 AI - 메인 애플리케이션 로직
+         * Gemini API (gemini-3-flash-preview)를 활용하여 오디오 파일을 직접 분석하고 요약 보고서를 생성합니다.
+         */
+
+        // ==========================================
+        // 1. 전역 상태 관리
+        // ==========================================
+        const state = {
+            currentTab: 'create',         // 'create' | 'history'
+            inputMode: 'upload',          // 'upload' | 'record'
+            selectedTemplate: '자료보완요청',
+            audioFile: null,              // File 또는 Blob 객체
+            audioFileName: '',
+            audioMimeType: '',
+            audioBase64: null,            // Base64 인코딩된 순수 데이터
+            isRecording: false,
+            mediaRecorder: null,
+            audioChunks: [],
+            recordTimerInterval: null,
+            recordSeconds: 0,
+            currentReport: null,          // 현재 화면에 표시된 보고서 객체
+            history: []                   // localStorage 저장 히스토리
+        };
+
+        const STORAGE_KEY = 'voice_report_ai_history_v1';
+        const API_KEY_STORAGE = 'voice_report_ai_gemini_key_v1';
+        const MAX_FILE_SIZE_MB = 25;
+
+        // 안전한 스토리지 헬퍼 (모바일 로컬 파일 실행 시 SecurityError/Permission denied 방지)
+        const safeStorage = {
+            get(key) {
+                try { return localStorage.getItem(key); } catch (e) { return null; }
+            },
+            set(key, val) {
+                try { localStorage.setItem(key, val); } catch (e) {}
+            },
+            remove(key) {
+                try { localStorage.removeItem(key); } catch (e) {}
+            }
+        };
+
+        // ==========================================
+        // 1-1. PWA 동적 매니페스트 & 서비스 워커 등록
+        // ==========================================
+        function initPWA() {
+            try {
+                const svgIcon = `
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                        <defs>
+                            <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#4f46e5"/>
+                                <stop offset="100%" stop-color="#3b82f6"/>
+                            </linearGradient>
+                        </defs>
+                        <rect width="512" height="512" rx="115" fill="url(#bg)"/>
+                        <g fill="none" stroke="#ffffff" stroke-width="32" stroke-linecap="round">
+                            <line x1="136" y1="220" x2="136" y2="292"/>
+                            <line x1="196" y1="160" x2="196" y2="352"/>
+                            <line x1="256" y1="120" x2="256" y2="392"/>
+                            <line x1="316" y1="175" x2="316" y2="337"/>
+                            <line x1="376" y1="210" x2="376" y2="302"/>
+                        </g>
+                    </svg>
+                `.trim();
+                const iconDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
+
+                const appleTouchIcon = document.getElementById('apple-touch-icon');
+                if (appleTouchIcon) appleTouchIcon.href = iconDataUrl;
+
+                const manifest = {
+                    name: '보이스리포트 AI - 스마트 음성 요약 보고서',
+                    short_name: '보이스리포트',
+                    description: '스마트폰 음성 녹음을 업로드하거나 직접 녹음하여 AI가 요약 보고서를 작성해주는 스마트 비서 앱',
+                    start_url: window.location.href,
+                    display: 'standalone',
+                    background_color: '#ffffff',
+                    theme_color: '#4f46e5',
+                    orientation: 'portrait',
+                    icons: [
+                        { src: iconDataUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+                        { src: iconDataUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                const manifestUrl = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.getElementById('dynamic-manifest');
+                if (manifestLink) manifestLink.href = manifestUrl;
+
+                // Standalone(홈 화면 설치 앱) 실행 여부 감지
+                const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+                const badge = document.getElementById('standalone-badge');
+                if (isStandalone && badge) {
+                    badge.classList.remove('hidden');
+                }
+
+                // 오프라인 및 빠른 실행을 위한 Service Worker 동적 등록
+                if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+                    const swCode = `
+                        const CACHE_NAME = 'voice-report-ai-v1';
+                        self.addEventListener('install', (e) => {
+                            self.skipWaiting();
+                        });
+                        self.addEventListener('activate', (e) => {
+                            e.waitUntil(clients.claim());
+                        });
+                        self.addEventListener('fetch', (e) => {
+                            if (e.request.method !== 'GET') return;
+                            e.respondWith(
+                                fetch(e.request).catch(() => caches.match(e.request))
+                            );
+                        });
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {});
+                }
+            } catch (err) {
+                console.warn('PWA init warning:', err);
+            }
+        }
+
+        // ==========================================
+        // 2. DOM 요소 참조
+        // ==========================================
+        const els = {
+            // 탭 & 네비게이션
+            navCreate: document.getElementById('nav-create'),
+            navHistory: document.getElementById('nav-history'),
+            viewCreate: document.getElementById('view-create'),
+            viewHistory: document.getElementById('view-history'),
+            historyBadge: document.getElementById('history-badge'),
+            btnResetAll: document.getElementById('btn-reset-all'),
+
+            // 설정 모달 (API 키)
+            btnOpenSettings: document.getElementById('btn-open-settings'),
+            settingsModal: document.getElementById('settings-modal'),
+            btnCloseSettings: document.getElementById('btn-close-settings'),
+            inputApiKey: document.getElementById('input-api-key'),
+            btnSaveApiKey: document.getElementById('btn-save-api-key'),
+            btnClearApiKey: document.getElementById('btn-clear-api-key'),
+
+            // 입력 모드 전환
+            tabModeUpload: document.getElementById('tab-mode-upload'),
+            tabModeRecord: document.getElementById('tab-mode-record'),
+            panelUpload: document.getElementById('panel-upload'),
+            panelRecord: document.getElementById('panel-record'),
+
+            // 파일 업로드
+            dropZone: document.getElementById('drop-zone'),
+            audioFileInput: document.getElementById('audio-file-input'),
+
+            // 실시간 녹음
+            recordTimer: document.getElementById('record-timer'),
+            recordStatusText: document.getElementById('record-status-text'),
+            recordPulseRing: document.getElementById('record-pulse-ring'),
+            btnRecordToggle: document.getElementById('btn-record-toggle'),
+            iconRecordBtn: document.getElementById('icon-record-btn'),
+
+            // 오디오 미리듣기
+            audioPreviewCard: document.getElementById('audio-preview-card'),
+            audioFileName: document.getElementById('audio-file-name'),
+            audioFileSize: document.getElementById('audio-file-size'),
+            btnRemoveAudio: document.getElementById('btn-remove-audio'),
+            audioPlayer: document.getElementById('audio-player'),
+
+            // 양식 및 옵션
+            templateBtns: document.querySelectorAll('.template-btn'),
+            customPrompt: document.getElementById('custom-prompt'),
+            btnGenerate: document.getElementById('btn-generate'),
+
+            // 결과 영역
+            resultSection: document.getElementById('result-section'),
+            resultBadge: document.getElementById('result-badge'),
+            resultTitle: document.getElementById('result-title'),
+            resultDate: document.getElementById('result-date'),
+            resultContent: document.getElementById('result-content'),
+            btnCopyReport: document.getElementById('btn-copy-report'),
+            btnShareReport: document.getElementById('btn-share-report'),
+
+            // 보관함
+            historyList: document.getElementById('history-list'),
+            btnClearHistory: document.getElementById('btn-clear-history'),
+            historySearchInput: document.getElementById('history-search-input'),
+            btnClearSearch: document.getElementById('btn-clear-search'),
+
+            // 로딩 & 토스트
+            loadingOverlay: document.getElementById('loading-overlay'),
+            loadingTitle: document.getElementById('loading-title'),
+            loadingDesc: document.getElementById('loading-desc'),
+            toastContainer: document.getElementById('toast-container')
+        };
+
+        // ==========================================
+        // 3. 유틸리티 함수 (토스트 알림, 포맷팅, Base64 변환)
+        // ==========================================
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            const bgColors = {
+                info: 'bg-slate-800 text-white',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                warning: 'bg-amber-500 text-white'
+            };
+            const icons = {
+                info: 'fa-circle-info',
+                success: 'fa-circle-check',
+                error: 'fa-circle-exclamation',
+                warning: 'fa-triangle-exclamation'
+            };
+
+            toast.className = `${bgColors[type]} px-4 py-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2.5 transform transition-all duration-300 translate-y-[-10px] opacity-0`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type]} text-sm"></i><span>${message}</span>`;
+
+            els.toastContainer.appendChild(toast);
+
+            // 애니메이션 진입
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-[-10px]', 'opacity-0');
+            });
+
+            // 4초 후 제거
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-[-10px]');
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        }
+
+        function formatBytes(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function formatTime(seconds) {
+            const mins = Math.floor(seconds / 60).toString().padStart(2, '0');
+            const secs = (seconds % 60).toString().padStart(2, '0');
+            return `${mins}:${secs}`;
+        }
+
+        function blobToBase64(blob) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const result = reader.result;
+                    if (typeof result === 'string' && result.includes(',')) {
+                        resolve(result.split(',')[1]);
+                    } else {
+                        reject(new Error('Base64 변환 실패'));
+                    }
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+        }
+
+        function getFormattedDate() {
+            const now = new Date();
+            return now.toLocaleString('ko-KR', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        // 브라우저에서 오디오 MIME 타입 추론 보정 (갤럭시 통화녹음 m4a/amr/3gp 및 iOS 완벽 대응)
+        function resolveAudioMimeType(file) {
+            const rawType = (file.type || '').toLowerCase();
+            const fileName = (file.name || '').toLowerCase();
+            const ext = fileName.includes('.') ? fileName.split('.').pop() : '';
+
+            // Gemini API가 공식 지원하는 표준 오디오 MIME 타입 매핑
+            const extMimeMap = {
+                'm4a': 'audio/mp4',
+                'mp4': 'audio/mp4',
+                'mp3': 'audio/mpeg',
+                'mpeg': 'audio/mpeg',
+                'wav': 'audio/wav',
+                'wave': 'audio/wav',
+                'ogg': 'audio/ogg',
+                'oga': 'audio/ogg',
+                'aac': 'audio/aac',
+                'webm': 'audio/webm',
+                'flac': 'audio/flac',
+                'amr': 'audio/amr',
+                '3gp': 'audio/3gpp',
+                '3gpp': 'audio/3gpp'
+            };
+
+            if (ext && extMimeMap[ext]) {
+                return extMimeMap[ext];
+            }
+
+            // 브라우저가 비표준 audio/* 타입(예: audio/x-m4a, audio/mp4a-latm 등)을 반환할 때 정규화
+            if (rawType.includes('m4a') || rawType.includes('mp4')) return 'audio/mp4';
+            if (rawType.includes('mpeg') || rawType.includes('mp3')) return 'audio/mpeg';
+            if (rawType.includes('wav')) return 'audio/wav';
+            if (rawType.includes('ogg')) return 'audio/ogg';
+            if (rawType.includes('aac')) return 'audio/aac';
+            if (rawType.includes('webm')) return 'audio/webm';
+            if (rawType.includes('flac')) return 'audio/flac';
+            if (rawType.includes('amr')) return 'audio/amr';
+            if (rawType.includes('3gp')) return 'audio/3gpp';
+
+            if (rawType.startsWith('audio/')) {
+                return rawType.split(';')[0].trim();
+            }
+
+            // 갤럭시 통화 녹음 기본 포맷이 m4a(audio/mp4)이므로 기본 폴백 지정
+            return 'audio/mp4';
+        }
+
+        // ==========================================
+        // 4. 오디오 파일 처리 및 녹음 로직
+        // ==========================================
+        async function handleAudioSelection(fileOrBlob, customName = null) {
+            if (!fileOrBlob) return;
+
+            if (fileOrBlob.size === 0) {
+                showToast('빈 음성 파일입니다. 다른 파일을 선택해주세요.', 'error');
+                return;
+            }
+
+            // 용량 체크 (25MB 제한)
+            if (fileOrBlob.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+                showToast(`파일 크기는 ${MAX_FILE_SIZE_MB}MB 이하만 지원합니다.`, 'error');
+                return;
+            }
+
+            try {
+                const fileName = customName || fileOrBlob.name || `통화녹음_${Date.now()}.m4a`;
+                const mimeType = resolveAudioMimeType({ name: fileName, type: fileOrBlob.type });
+                const base64 = await blobToBase64(fileOrBlob);
+
+                if (!base64 || base64.length < 10) {
+                    throw new Error('오디오 데이터를 읽을 수 없습니다.');
+                }
+
+                state.audioFile = fileOrBlob;
+                state.audioFileName = fileName;
+                state.audioMimeType = mimeType;
+                state.audioBase64 = base64;
+
+                // UI 업데이트
+                els.audioFileName.textContent = fileName;
+                els.audioFileSize.textContent = `${formatBytes(fileOrBlob.size)} (${mimeType.replace('audio/', '').toUpperCase()}) • 준비 완료`;
+                
+                try {
+                    const objectUrl = URL.createObjectURL(fileOrBlob);
+                    els.audioPlayer.src = objectUrl;
+                } catch (playerErr) {
+                    console.warn('Audio preview warning:', playerErr);
+                }
+                els.audioPreviewCard.classList.remove('hidden');
+
+                showToast('음성 파일이 업로드되었습니다.', 'success');
+            } catch (err) {
+                console.error('Audio processing error:', err);
+                const errMsg = (err && err.message) ? err.message : '';
+                if (errMsg.toLowerCase().includes('permission') || err.name === 'NotReadableError') {
+                    showToast('파일 접근 권한 오류입니다. [내 파일] 앱에서 선택하거나 다른 폴더로 복사 후 시도해주세요.', 'error');
+                } else {
+                    showToast('오디오 파일을 읽지 못했습니다. 다른 녹음 파일을 선택해보세요.', 'error');
+                }
+            }
+        }
+
+        function clearSelectedAudio() {
+            state.audioFile = null;
+            state.audioFileName = '';
+            state.audioMimeType = '';
+            state.audioBase64 = null;
+            els.audioFileInput.value = '';
+            els.audioPlayer.pause();
+            els.audioPlayer.src = '';
+            els.audioPreviewCard.classList.add('hidden');
+        }
+
+        // 실시간 마이크 녹음 제어
+        async function toggleRecording() {
+            if (state.isRecording) {
+                stopRecording();
+            } else {
+                await startRecording();
+            }
+        }
+
+        async function startRecording() {
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    showToast('현재 환경에서는 마이크 녹음이 지원되지 않습니다. [녹음 파일 업로드]를 이용해주세요.', 'error');
+                    return;
+                }
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+                state.mediaRecorder = new MediaRecorder(stream, { mimeType });
+                state.audioChunks = [];
+
+                state.mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        state.audioChunks.push(event.data);
+                    }
+                };
+
+                state.mediaRecorder.onstop = async () => {
+                    const ext = mimeType.includes('webm') ? 'webm' : 'm4a';
+                    const audioBlob = new Blob(state.audioChunks, { type: mimeType });
+                    const fileName = `직접녹음_${new Date().toISOString().slice(0, 10)}.${ext}`;
+                    await handleAudioSelection(audioBlob, fileName);
+
+                    stream.getTracks().forEach(track => track.stop());
+                };
+
+                state.mediaRecorder.start();
+                state.isRecording = true;
+                state.recordSeconds = 0;
+
+                // UI 변경
+                els.recordTimer.textContent = '00:00';
+                els.recordStatusText.textContent = '녹음 중... 다시 누르면 완료됩니다';
+                els.recordStatusText.classList.add('text-red-500', 'font-semibold');
+                els.recordPulseRing.classList.remove('hidden');
+                els.btnRecordToggle.classList.replace('bg-indigo-600', 'bg-red-500');
+                els.btnRecordToggle.classList.replace('hover:bg-indigo-700', 'hover:bg-red-600');
+                els.iconRecordBtn.classList.replace('fa-microphone', 'fa-stop');
+
+                state.recordTimerInterval = setInterval(() => {
+                    state.recordSeconds++;
+                    els.recordTimer.textContent = formatTime(state.recordSeconds);
+                }, 1000);
+
+            } catch (err) {
+                console.error('Microphone access error:', err);
+                if (window.location.protocol === 'file:') {
+                    showToast('로컬 파일(.html)에서는 보안상 마이크 녹음이 차단됩니다. [녹음 파일 업로드]를 이용해주세요.', 'error');
+                } else {
+                    showToast('마이크 권한이 거부(Permission denied)되었습니다. 브라우저 설정에서 마이크를 허용해주세요.', 'error');
+                }
+            }
+        }
+
+        function stopRecording() {
+            if (state.mediaRecorder && state.isRecording) {
+                state.mediaRecorder.stop();
+                state.isRecording = false;
+                clearInterval(state.recordTimerInterval);
+
+                // UI 복원
+                els.recordStatusText.textContent = '녹음이 완료되었습니다';
+                els.recordStatusText.classList.remove('text-red-500', 'font-semibold');
+                els.recordPulseRing.classList.add('hidden');
+                els.btnRecordToggle.classList.replace('bg-red-500', 'bg-indigo-600');
+                els.btnRecordToggle.classList.replace('hover:bg-red-600', 'hover:bg-indigo-700');
+                els.iconRecordBtn.classList.replace('fa-stop', 'fa-microphone');
+            }
+        }
+
+        // ==========================================
+        // 5. Gemini API 연동 및 맞춤형 보고서 생성
+        // ==========================================
+        function extractCallerInfoFromFileName(fileName) {
+            if (!fileName) return { phone: '', savedName: '', hintText: '' };
+
+            // 확장자 제거
+            const baseName = fileName.replace(/\.[^/.]+$/, '').trim();
+
+            // 1. 전화번호 패턴 추출 (010-1234-5678, 01012345678, 02-123-4567, 031-123-4567, 1588-1234 등)
+            const phoneRegex = /(01[016789]-?\d{3,4}-?\d{4}|0\d{1,2}-?\d{3,4}-?\d{4}|1[568]\d{2}-?\d{4})/;
+            const phoneMatch = baseName.match(phoneRegex);
+
+            if (phoneMatch) {
+                let rawNum = phoneMatch[0].replace(/-/g, '');
+                let formattedPhone = phoneMatch[0];
+                if (!phoneMatch[0].includes('-')) {
+                    if (rawNum.length === 11) {
+                        formattedPhone = `${rawNum.slice(0, 3)}-${rawNum.slice(3, 7)}-${rawNum.slice(7)}`;
+                    } else if (rawNum.length === 10 && rawNum.startsWith('02')) {
+                        formattedPhone = `${rawNum.slice(0, 2)}-${rawNum.slice(2, 6)}-${rawNum.slice(6)}`;
+                    } else if (rawNum.length === 10) {
+                        formattedPhone = `${rawNum.slice(0, 3)}-${rawNum.slice(3, 6)}-${rawNum.slice(6)}`;
+                    } else if (rawNum.length === 9 && rawNum.startsWith('02')) {
+                        formattedPhone = `${rawNum.slice(0, 2)}-${rawNum.slice(2, 5)}-${rawNum.slice(5)}`;
+                    } else if (rawNum.length === 8) {
+                        formattedPhone = `${rawNum.slice(0, 4)}-${rawNum.slice(4)}`;
+                    }
+                }
+                return {
+                    phone: formattedPhone,
+                    savedName: '',
+                    hintText: `업로드 파일명("${fileName}")에서 추출된 상대방 전화번호: **${formattedPhone}**`
+                };
+            }
+
+            // 2. 전화번호가 없는 경우 저장된 이름/소속 추출
+            let cleaned = baseName
+                .replace(/^(통화\s*녹음|음성\s*녹음|녹음|Call\s*recording|Recording|Voice|Audio)[_\-\s]*/i, '')
+                .replace(/[_\-\s]*(20\d{6}|\d{6})[_\-\s]*(\d{6}|\d{4})?$/g, '')
+                .replace(/^[_\-\s]+|[_\-\s]+$/g, '')
+                .trim();
+
+            if (cleaned && cleaned.length >= 1) {
+                return {
+                    phone: '',
+                    savedName: cleaned,
+                    hintText: `업로드 파일명("${fileName}")에서 추출된 상대방 저장 이름(전화번호 없음): **${cleaned}**`
+                };
+            }
+
+            return { phone: '', savedName: '', hintText: '' };
+        }
+
+        function buildPromptByTemplate(template, customInstruction, fileName = '') {
+            const callerInfo = extractCallerInfoFromFileName(fileName);
+            const callerDefaultValue = callerInfo.phone
+                ? callerInfo.phone
+                : (callerInfo.savedName ? callerInfo.savedName : '미확인');
+
+            const callerRuleInstruction = callerInfo.hintText
+                ? `\n[파일명 기반 발신자/상대방 정보 안내]\n- ${callerInfo.hintText}\n- 음성 내용에서 상대방 전화번호가 직접 언급되면 그 번호를 우선 기재하고, 음성에서 전화번호 언급이 없다면 반드시 파일명에서 추출한 값(${callerDefaultValue})만 깔끔하게 기재하세요. 괄호나 부연설명(예: '파일명 기반', '저장된 이름' 등)은 절대 붙이지 마세요.\n`
+                : `\n[상대방 연락처 추출 규칙]\n- 음성 내용에서 전화번호가 언급되면 기재하고, 없으면 '미확인'으로 기재하세요.\n`;
+
+            const baseInstruction = `당신은 산업재해 보상 및 노무/업무 통화 녹음을 정밀하게 분석해 보고서를 작성하는 전문 AI 비서입니다.
+첨부된 음성 녹음 파일을 끝까지 주의 깊게 듣고, 아래 지정된 양식과 규칙에 따라 한국어 텍스트로 깔끔하고 정확하게 정리해주세요.
+${callerRuleInstruction}
+[공통 작성 원칙]
+- 카카오톡으로 바로 복사·공유할 수 있도록 이모티콘(이모지)을 절대 사용하지 마세요.
+- 실제 오디오에 언급된 사실만 정확하게 작성하고, 없는 내용을 지어내지 마세요.
+- 숫자, 날짜, 이름, 소속, 전화번호, 팩스번호, 직종, 경력(직력), 상병 부위 등은 한 글자도 틀리지 않도록 특히 주의해서 받아적으세요.
+`;
+
+            const templates = {
+                '자료보완요청': `
+[보고서 양식: 자료보완요청]
+반드시 아래 구조와 순서대로 작성하되, '상대의 소속', '어떤거를 해달라', '보완 요청 내용' 같은 항목 라벨 문구나 이모티콘은 절대 출력하지 말고 실제 내용만 바로 적어주세요.
+
+# [재해자 이름/자료보완요청]
+*(주의: 위 제목의 '재해자 이름' 부분은 음성에서 파악된 실제 재해자 성함과 생년월일/출생연도 언급 여부에 따라 아래 3가지 규칙 중 하나로 정확히 작성하세요:
+1. 출생연도(몇년생)만 언급된 경우: # [박규열(55년생)/자료보완요청]
+2. 생년월일 6자리(또는 연월일)가 언급된 경우: # [박규열 (550226)/자료보완요청]
+3. 출생연도 및 생년월일 언급이 전혀 없는 경우: # [박규열/자료보완요청])*
+
+(음성에서 파악된 상대방 소속만 바로 기재. 예: 경인 난청 TF, 의정부지사 등. 언급이 없으면 '소속 미확인')
+
+- (상대방이 요청한 서류, 사실확인서, 문답, 진료기록, 의무기록 등 구체적인 보완 요청 내용만 불릿 포인트로 바로 정리)
+- (대화 중에 "언제까지 보내겠다", "며칠까지 보내야 한다", "다음 주까지 회신하겠다" 등 제출 기한이나 발송 약속 일정이 언급되었다면 빠짐없이 명확하게 포함하여 정리)
+
+담당자 확인하여 보내주세요
+
+전화번호: (음성에서 언급된 상대방 전화번호만 기재, 언급이 없으면 '${callerDefaultValue}'만 기재)
+팩스번호: (팩스번호가 언급된 경우에만 팩스번호 숫자만 기재하고, 팩스번호 언급이 전혀 없으면 이 줄은 아예 생략)
+`,
+                '소개건 요약': `
+[보고서 양식: 소개건 요약]
+신규 재해자 상담 또는 소개건 통화 내용을 아래 항목에 맞춰 이모티콘 없이 일목요연하게 정리해주세요. 괄호 안의 안내 문구('(허리 등 근골격계일 경우)', '(파일명 기반 상대방 연락처)' 등)는 절대 출력하지 마세요.
+
+# 소개건 요약 보고서
+
+- 재해자 이름: (성함 기재, 미확인 시 '미확인')
+- 거주지역: (통화 중 언급된 시/도, 시/군/구 등 거주지역 기재, 미확인 시 '미확인')
+- 직종: (예: 형틀목수, 철근공, 식당조리사, 용접공, 건설일용직 등 구체적 직종)
+- 직력: (해당 직종에서 몇 년 일했는지 근무 기간/경력 상세 기재)
+- 부위: (예: 난청(귀 안 들리는 증상), 허리(요추), 어깨, 무릎 등 아픈 부위 및 증상)
+- 수술 여부: (수술 이력이나 수술 예정 여부 기재. 난청 등 비근골격계인 경우 '해당 없음' 또는 언급 내용 기재)
+- 수술병원: (주의: 실제로 수술을 했거나 수술 이력이 있는 경우에만 이 항목을 출력하여 수술받은 병원명을 기재하고, 수술을 하지 않았거나 해당 없으면 이 줄은 아예 생략하세요)
+- 시간 가능 여부: (상담, 병원 방문, 출장 미팅 등이 가능한 요일/시간대 기재)
+- 재해자 연락처: (음성에서 언급된 번호 우선 기재, 언급이 없으면 '${callerDefaultValue}'만 기재)
+
+### 추가 특이사항
+- 위 항목 외에 산재 진행 이력, 청력 상태, 소개자 정보 등 참고할 핵심 내용을 간략히 요약
+`,
+                '핵심 3줄 요약': `
+[보고서 양식: 핵심 3줄 요약]
+바쁜 실무자가 10초 만에 통화 핵심을 파악할 수 있도록 이모티콘 없이 작성해주세요.
+
+# 핵심 3줄 요약
+
+1. 핵심 요약 1: (통화의 가장 중요한 목적 및 주제)
+2. 핵심 요약 2: (주요 논의 내용 및 확인된 사실)
+3. 핵심 요약 3: (최종 결론 및 향후 진행 방향)
+
+---
+- 상대 전화번호: (음성에서 언급된 상대방 전화번호 우선 기재, 언급이 없으면 '${callerDefaultValue}' 반드시 기재)
+`,
+                '할일 요약': `
+[보고서 양식: 할일 요약]
+통화 내용을 분석하여 핸드폰 주인(나/사용자)이 앞으로 처리해야 할 업무와 액션 아이템을 이모티콘 없이 빠짐없이 정리해주세요.
+
+# 할일 요약
+
+### 핸드폰 주인이 해야 할 일
+- [업무 내용] - (기한이나 대상자, 세부 실행 방법 등 구체적 설명)
+- [업무 내용] - (서류 준비, 회신 전화, 팩스 발송, 일정 조율 등 통화 맥락상 처리해야 할 일)
+
+### 확인 및 연락 필요 사항
+- 상대방/관련자 연락처: (음성 언급 번호 또는 '${callerDefaultValue}' 기재)
+- 참고 메모: (놓치면 안 되는 주의사항이나 기한 정리)
+`,
+                '상세 대화록': `
+[보고서 양식: 구체적 상세 대화록]
+통화 내용을 요약하지 말고, 누가 무슨 말을 했는지 화자(나 / 상대방 등)를 구분하여 시간 순서대로 이모티콘 없이 구체적이고 상세하게 정리해주세요.
+
+# 구체적 상세 대화록
+
+### 참여자 정보
+- 발신/수신 상대방: (음성 언급 정보 또는 '${callerDefaultValue}')
+
+### 화자별 상세 대화 내용
+- [나]: (구체적으로 한 말과 질문 내용 상세 기록)
+- [상대방]: (구체적으로 답변하거나 요청한 내용 상세 기록)
+*(대화 흐름에 따라 누가 어떤 말을 했는지 빠짐없이 구체적으로 이어서 작성)*
+`
+            };
+
+            let prompt = baseInstruction + (templates[template] || templates['자료보완요청']);
+
+            if (customInstruction && customInstruction.trim()) {
+                prompt += `\n[사용자 추가 요청사항]\n${customInstruction.trim()}\n`;
+            }
+
+            return prompt;
+        }
+
+        async function fetchWithRetry(url, options, maxRetries = 4) {
+            const delays = [1000, 2000, 4000, 8000];
+            for (let i = 0; i <= maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) {
+                        const errData = await response.json().catch(() => ({}));
+                        throw new Error(errData.error?.message || `HTTP 오류 (${response.status})`);
+                    }
+                    return await response.json();
+                } catch (error) {
+                    if (i === maxRetries) throw error;
+                    await new Promise(res => setTimeout(res, delays[i]));
+                }
+            }
+        }
+
+        async function generateReport() {
+            if (!state.audioBase64) {
+                showToast('먼저 음성 파일을 업로드하거나 녹음해주세요.', 'warning');
+                return;
+            }
+
+            // 로딩 UI 표시
+            els.loadingOverlay.classList.remove('hidden');
+            els.loadingTitle.textContent = '음성 데이터 분석 중...';
+            els.loadingDesc.innerHTML = 'AI가 녹음 내용을 듣고 텍스트로 변환하며<br>핵심 내용을 구조화하고 있습니다.';
+
+            const statusTimer = setTimeout(() => {
+                els.loadingTitle.textContent = '요약 보고서 작성 중...';
+                els.loadingDesc.innerHTML = `'${state.selectedTemplate}' 양식에 맞춰<br>깔끔한 보고서를 정리하고 있습니다.`;
+            }, 3500);
+
+            try {
+                const savedApiKey = (safeStorage.get(API_KEY_STORAGE) || '').trim();
+                const apiKey = savedApiKey || ""; // 저장된 사용자 키 우선, 없으면 런타임 자동 주입
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+                const promptText = buildPromptByTemplate(state.selectedTemplate, els.customPrompt.value, state.audioFileName);
+
+                const payload = {
+                    contents: [
+                        {
+                            role: "user",
+                            parts: [
+                                { text: promptText },
+                                {
+                                    inlineData: {
+                                        mimeType: state.audioMimeType,
+                                        data: state.audioBase64
+                                    }
+                                }
+                            ]
+                        }
+                    ],
+                    generationConfig: {
+                        temperature: 0.3
+                    }
+                };
+
+                const result = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const generatedMarkdown = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                if (!generatedMarkdown) {
+                    throw new Error('AI 응답에서 보고서 내용을 찾을 수 없습니다.');
+                }
+
+                // 보고서 제목 추출 (첫 번째 H1 헤더가 있으면 사용)
+                const titleMatch = generatedMarkdown.match(/^#\s+(.+)$/m);
+                const reportTitle = titleMatch ? titleMatch[1].replace(/[*#]/g, '').trim() : `${state.selectedTemplate} (${state.audioFileName})`;
+
+                const reportObj = {
+                    id: Date.now().toString(),
+                    title: reportTitle,
+                    template: state.selectedTemplate,
+                    fileName: state.audioFileName,
+                    date: getFormattedDate(),
+                    markdown: generatedMarkdown
+                };
+
+                state.currentReport = reportObj;
+                saveToHistory(reportObj);
+                renderReportResult(reportObj);
+
+                showToast('요약 보고서가 생성되었습니다!', 'success');
+
+            } catch (error) {
+                console.error('Report generation failed:', error);
+                const msg = error.message || '';
+                if (msg.includes('API key') || msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('400')) {
+                    showToast('API 권한 오류입니다. 우측 상단 ⚙️ 버튼을 눌러 Gemini API 키를 입력해주세요.', 'error');
+                    if (els.settingsModal) els.settingsModal.classList.remove('hidden');
+                } else if (msg.includes('Failed to fetch')) {
+                    showToast('네트워크 연결 오류입니다. 인터넷 연결 상태를 확인해주세요.', 'error');
+                } else {
+                    showToast(`보고서 생성 실패: ${msg}`, 'error');
+                }
+            } finally {
+                clearTimeout(statusTimer);
+                els.loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        // ==========================================
+        // 6. 결과 렌더링 및 공유/내보내기 기능
+        // ==========================================
+        function renderReportResult(reportObj) {
+            if (!reportObj) return;
+            els.resultBadge.textContent = reportObj.template;
+            els.resultTitle.textContent = reportObj.title;
+            els.resultDate.textContent = reportObj.date;
+
+            if (typeof marked !== 'undefined' && marked.parse) {
+                els.resultContent.innerHTML = marked.parse(reportObj.markdown);
+            } else {
+                els.resultContent.textContent = reportObj.markdown;
+            }
+
+            els.resultSection.classList.remove('hidden');
+            setTimeout(() => {
+                els.resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 100);
+        }
+
+        // 카카오톡 공유 및 복사용 깔끔한 순수 텍스트 변환 (마크다운 기호 및 이모티콘 제거)
+        function formatCleanTextForShare(markdownText) {
+            if (!markdownText) return '';
+            return markdownText
+                .replace(/^#{1,6}\s+/gm, '') // 마크다운 헤더(#) 제거
+                .replace(/\*\*(.*?)\*\*/g, '$1') // 굵은 글씨(**) 제거
+                .replace(/__(.*?)__/g, '$1')
+                .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '') // 모든 이모티콘 제거
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
+        }
+
+        // 클립보드 복사 (iFrame 호환 execCommand 방식)
+        function copyReportToClipboard() {
+            if (!state.currentReport) return;
+
+            const cleanText = formatCleanTextForShare(state.currentReport.markdown);
+            const textArea = document.createElement('textarea');
+            textArea.value = cleanText;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-9999px';
+            document.body.appendChild(textArea);
+            textArea.select();
+
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    showToast('보고서 내용이 카카오톡 공유용 텍스트로 복사되었습니다.', 'success');
+                } else {
+                    showToast('복사에 실패했습니다.', 'error');
+                }
+            } catch (err) {
+                showToast('복사 중 오류가 발생했습니다.', 'error');
+            } finally {
+                document.body.removeChild(textArea);
+            }
+        }
+
+        // 모바일 공유하기 (Web Share API + 클립보드 폴백)
+        async function shareReport() {
+            if (!state.currentReport) return;
+
+            const cleanText = formatCleanTextForShare(state.currentReport.markdown);
+            // 카카오톡 등에서 title과 text가 합쳐져 제목이 2번 중복 출력되는 현상 방지
+            const shareData = {
+                text: cleanText
+            };
+
+            if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
+                try {
+                    await navigator.share(shareData);
+                    showToast('보고서가 공유되었습니다.', 'success');
+                } catch (err) {
+                    if (err.name !== 'AbortError') {
+                        copyReportToClipboard();
+                    }
+                }
+            } else {
+                copyReportToClipboard();
+                showToast('공유 기능이 지원되지 않는 환경이라 클립보드에 복사했습니다.', 'info');
+            }
+        }
+
+        // ==========================================
+        // 7. 히스토리 (보관함) 관리 (localStorage)
+        // ==========================================
+        function loadHistory() {
+            try {
+                const raw = safeStorage.get(STORAGE_KEY);
+                state.history = raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                state.history = [];
+            }
+            updateHistoryBadge();
+            renderHistoryList();
+        }
+
+        function saveToHistory(report) {
+            // 중복 제거 후 최상단 추가 (최대 20개 유지)
+            state.history = [report, ...state.history.filter(item => item.id !== report.id)].slice(0, 20);
+            safeStorage.set(STORAGE_KEY, JSON.stringify(state.history));
+            updateHistoryBadge();
+            renderHistoryList();
+        }
+
+        function deleteHistoryItem(id, event) {
+            event.stopPropagation();
+            state.history = state.history.filter(item => item.id !== id);
+            safeStorage.set(STORAGE_KEY, JSON.stringify(state.history));
+            updateHistoryBadge();
+            renderHistoryList();
+            showToast('보고서가 삭제되었습니다.', 'info');
+        }
+
+        function clearAllHistory() {
+            if (state.history.length === 0) return;
+            state.history = [];
+            safeStorage.remove(STORAGE_KEY);
+            updateHistoryBadge();
+            renderHistoryList();
+            showToast('모든 보관 내역이 삭제되었습니다.', 'info');
+        }
+
+        function updateHistoryBadge() {
+            if (!els.historyBadge) return;
+            if (state.history.length > 0) {
+                els.historyBadge.textContent = state.history.length > 99 ? '99+' : state.history.length;
+                els.historyBadge.classList.remove('hidden');
+            } else {
+                els.historyBadge.classList.add('hidden');
+            }
+        }
+
+        function renderHistoryList(searchQuery = '') {
+            const query = searchQuery.trim().toLowerCase();
+            const filtered = query
+                ? state.history.filter(item =>
+                    item.title.toLowerCase().includes(query) ||
+                    item.template.toLowerCase().includes(query) ||
+                    item.fileName.toLowerCase().includes(query) ||
+                    item.markdown.toLowerCase().includes(query)
+                )
+                : state.history;
+
+            if (filtered.length === 0) {
+                const emptyTitle = query ? '검색 결과가 없습니다' : '저장된 보고서가 없습니다';
+                const emptyDesc = query ? `'${searchQuery}'와 일치하는 보고서를 찾을 수 없습니다.` : '음성을 업로드하여 첫 번째 요약 보고서를 만들어보세요!';
+                els.historyList.innerHTML = `
+                    <div class="text-center py-16 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                        <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                            <i class="fa-regular fa-folder-open text-xl"></i>
+                        </div>
+                        <p class="text-sm font-semibold text-slate-600">${emptyTitle}</p>
+                        <p class="text-xs text-slate-400 mt-1">${emptyDesc}</p>
+                    </div>
+                `;
+                return;
+            }
+
+            els.historyList.innerHTML = filtered.map(item => `
+                <div onclick="openHistoryReport('${item.id}')" class="bg-white p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 active:bg-slate-50 shadow-sm transition-all cursor-pointer">
+                    <div class="flex items-start justify-between gap-2 mb-1.5">
+                        <span class="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">${item.template}</span>
+                        <button onclick="deleteHistoryItem('${item.id}', event)" class="text-slate-300 hover:text-red-500 p-1 -mr-1 -mt-1 transition-colors" title="삭제">
+                            <i class="fa-solid fa-trash-can text-xs"></i>
+                        </button>
+                    </div>
+                    <h3 class="text-sm font-bold text-slate-800 line-clamp-1">${item.title}</h3>
+                    <p class="text-xs text-slate-500 line-clamp-2 mt-1 leading-relaxed">${item.markdown.replace(/[#*`>-]/g, '').trim()}</p>
+                    <div class="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-slate-400">
+                        <span class="truncate max-w-[160px]"><i class="fa-solid fa-file-audio mr-1"></i>${item.fileName}</span>
+                        <span>${item.date}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 보관함 항목 클릭 시 상세 보기 전환
+        window.openHistoryReport = function(id) {
+            const target = state.history.find(item => item.id === id);
+            if (!target) return;
+
+            state.currentReport = target;
+            switchMainTab('create');
+            renderReportResult(target);
+        };
+
+        // ==========================================
+        // 8. UI 탭 전환 및 이벤트 바인딩
+        // ==========================================
+        function switchMainTab(tabName) {
+            state.currentTab = tabName;
+            if (tabName === 'create') {
+                els.viewCreate.classList.remove('hidden');
+                els.viewHistory.classList.add('hidden');
+                els.navCreate.classList.replace('text-slate-400', 'text-indigo-600');
+                els.navHistory.classList.replace('text-indigo-600', 'text-slate-400');
+            } else {
+                els.viewCreate.classList.add('hidden');
+                els.viewHistory.classList.remove('hidden');
+                els.navHistory.classList.replace('text-slate-400', 'text-indigo-600');
+                els.navCreate.classList.replace('text-indigo-600', 'text-slate-400');
+                renderHistoryList();
+            }
+        }
+
+        function switchInputMode(mode) {
+            state.inputMode = mode;
+            if (mode === 'upload') {
+                els.tabModeUpload.classList.add('bg-white', 'text-indigo-600', 'shadow-sm');
+                els.tabModeUpload.classList.remove('text-slate-600');
+                els.tabModeRecord.classList.remove('bg-white', 'text-indigo-600', 'shadow-sm');
+                els.tabModeRecord.classList.add('text-slate-600');
+                els.panelUpload.classList.remove('hidden');
+                els.panelRecord.classList.add('hidden');
+            } else {
+                els.tabModeRecord.classList.add('bg-white', 'text-indigo-600', 'shadow-sm');
+                els.tabModeRecord.classList.remove('text-slate-600');
+                els.tabModeUpload.classList.remove('bg-white', 'text-indigo-600', 'shadow-sm');
+                els.tabModeUpload.classList.add('text-slate-600');
+                els.panelRecord.classList.remove('hidden');
+                els.panelUpload.classList.add('hidden');
+            }
+        }
+
+        function initEventListeners() {
+            // 하단 탭 네비게이션
+            els.navCreate.addEventListener('click', () => switchMainTab('create'));
+            els.navHistory.addEventListener('click', () => switchMainTab('history'));
+
+            // 상단 새로고침(초기화)
+            els.btnResetAll.addEventListener('click', () => {
+                clearSelectedAudio();
+                els.customPrompt.value = '';
+                els.resultSection.classList.add('hidden');
+                state.currentReport = null;
+                showToast('입력 내용이 초기화되었습니다.', 'info');
+            });
+
+            // 입력 모드 전환 (파일 업로드 / 직접 녹음)
+            els.tabModeUpload.addEventListener('click', () => switchInputMode('upload'));
+            els.tabModeRecord.addEventListener('click', () => switchInputMode('record'));
+
+            // 파일 선택 입력 (동일 파일 재선택 시에도 동작하도록 처리)
+            els.audioFileInput.addEventListener('click', (e) => {
+                e.target.value = '';
+            });
+            els.audioFileInput.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files[0]) {
+                    handleAudioSelection(e.target.files[0]);
+                }
+            });
+
+            // 드래그 앤 드롭 지원
+            els.dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                els.dropZone.classList.add('border-indigo-500', 'bg-indigo-50/70');
+            });
+            els.dropZone.addEventListener('dragleave', () => {
+                els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/70');
+            });
+            els.dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/70');
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                    handleAudioSelection(e.dataTransfer.files[0]);
+                }
+            });
+
+            // 오디오 삭제 버튼
+            els.btnRemoveAudio.addEventListener('click', clearSelectedAudio);
+
+            // 녹음 시작/정지 버튼
+            els.btnRecordToggle.addEventListener('click', toggleRecording);
+
+            // 보고서 양식 선택 버튼
+            els.templateBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    els.templateBtns.forEach(b => {
+                        b.classList.remove('active', 'border-2', 'border-indigo-600', 'bg-indigo-50/50');
+                        b.classList.add('border', 'border-slate-200', 'bg-white');
+                        b.querySelector('.check-icon').classList.add('hidden');
+                    });
+
+                    btn.classList.remove('border', 'border-slate-200', 'bg-white');
+                    btn.classList.add('active', 'border-2', 'border-indigo-600', 'bg-indigo-50/50');
+                    btn.querySelector('.check-icon').classList.remove('hidden');
+
+                    state.selectedTemplate = btn.dataset.template;
+                });
+            });
+
+            // 보고서 생성 버튼
+            els.btnGenerate.addEventListener('click', generateReport);
+
+            // 결과 공유 및 내보내기
+            els.btnCopyReport.addEventListener('click', copyReportToClipboard);
+            els.btnShareReport.addEventListener('click', shareReport);
+
+            // 보관함 전체 삭제
+            els.btnClearHistory.addEventListener('click', clearAllHistory);
+
+            // 보관함 검색 입력 및 초기화
+            els.historySearchInput.addEventListener('input', (e) => {
+                const val = e.target.value;
+                if (val.trim().length > 0) {
+                    els.btnClearSearch.classList.remove('hidden');
+                } else {
+                    els.btnClearSearch.classList.add('hidden');
+                }
+                renderHistoryList(val);
+            });
+
+            els.btnClearSearch.addEventListener('click', () => {
+                els.historySearchInput.value = '';
+                els.btnClearSearch.classList.add('hidden');
+                renderHistoryList('');
+            });
+
+            // API 키 및 권한 설정 모달 제어
+            if (els.btnOpenSettings) {
+                els.btnOpenSettings.addEventListener('click', () => {
+                    els.inputApiKey.value = safeStorage.get(API_KEY_STORAGE) || '';
+                    els.settingsModal.classList.remove('hidden');
+                });
+            }
+            if (els.btnCloseSettings) {
+                els.btnCloseSettings.addEventListener('click', () => {
+                    els.settingsModal.classList.add('hidden');
+                });
+            }
+            if (els.settingsModal) {
+                els.settingsModal.addEventListener('click', (e) => {
+                    if (e.target === els.settingsModal) {
+                        els.settingsModal.classList.add('hidden');
+                    }
+                });
+            }
+            if (els.btnSaveApiKey) {
+                els.btnSaveApiKey.addEventListener('click', () => {
+                    const keyVal = els.inputApiKey.value.trim();
+                    if (!keyVal) {
+                        showToast('API 키를 입력해주세요.', 'warning');
+                        return;
+                    }
+                    safeStorage.set(API_KEY_STORAGE, keyVal);
+                    els.settingsModal.classList.add('hidden');
+                    showToast('Gemini API 키가 저장되었습니다.', 'success');
+                });
+            }
+            if (els.btnClearApiKey) {
+                els.btnClearApiKey.addEventListener('click', () => {
+                    safeStorage.remove(API_KEY_STORAGE);
+                    els.inputApiKey.value = '';
+                    showToast('저장된 API 키가 삭제되었습니다.', 'info');
+                });
+            }
+        }
+
+        // 앱 초기화 실행
+        window.addEventListener('DOMContentLoaded', () => {
+            initPWA();
+            initEventListeners();
+            loadHistory();
+        });
+    </script>
+</body>
+</html>
